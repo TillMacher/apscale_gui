@@ -337,6 +337,32 @@ def move_raw_files(project_folder):
         shutil.move(str(file), str(new_file))
         print(f'Moved {file.name}.')
 
+def check_fq_files(project_folder):
+    path_to_data = project_folder / '01_raw_data' / 'data'
+    fq_files_raw_data = sorted(path_to_data.glob("*.fq.gz"))
+    path_to_data = project_folder / '02_demultiplexing' / 'data'
+    fq_files_demultiplexed_data = sorted(path_to_data.glob("*.fq.gz"))
+    all_fq_files = fq_files_raw_data + fq_files_demultiplexed_data
+
+    if len(all_fq_files) != 0:
+        st.warning(
+            f'Found {len(all_fq_files)} file(s) ending in ".fq.gz" '
+            f'({len(fq_files_raw_data)} in 01_raw_data, '
+            f'{len(fq_files_demultiplexed_data)} in 02_demultiplexing). '
+            'The pipeline only recognises ".fastq.gz", so these files must be renamed before you continue.'
+        )
+
+        with st.expander('Show affected files'):
+            for file in all_fq_files:
+                st.write(f'{file.parent.parent.name}/{file.name}')
+
+        if st.button('Rename all to ".fastq.gz"', width='stretch'):
+            for file in all_fq_files:
+                new_file = file.with_name(file.name.replace(".fq.gz", ".fastq.gz"))
+                shutil.move(str(file), str(new_file))
+            st.success(f'Renamed {len(all_fq_files)} file(s). You can now continue.')
+            st.rerun()
+
 def read_settings_file(settings_xlsx, settings_dfs):
     for sheet_name, df in settings_dfs.items():
         for col in df.columns:
@@ -385,27 +411,27 @@ def run_apscale(task, project_folder, modules_to_run):
     print('')
 
     if modules_to_run != []:
-        for task in modules_to_run:
-            if task == "PE-merging":
+        for module in modules_to_run:
+            if module == "PE-merging":
                 b_pe_merging.main(project_folder)
-            elif task == "Primer-trimming":
+            elif module == "Primer-trimming":
                 c_primer_trimming.main(project_folder)
-            elif task == "Quality-filtering":
+            elif module == "Quality-filtering":
                 d_quality_filtering.main(project_folder)
-            elif task == "Dereplication":
+            elif module == "Dereplication":
                 e_dereplication.main(project_folder)
-            elif task == "Denoising":
+            elif module == "Denoising":
                 f_denoising.main(project_folder)
-            elif task == "SWARM clustering":
+            elif module == "SWARM clustering":
                 g_swarm_clustering.main(project_folder)
-            elif task == "Replicate merging":
+            elif module == "Replicate merging":
                 h_replicate_merging.main(project_folder)
-            elif task == "NC removal":
+            elif module == "NC removal":
                 i_nc_removal.main(project_folder)
-            elif task == "Generate read table":
+            elif module == "Generate read table":
                 j_generate_read_table.main(project_folder)
 
-    if task == "Run apscale (basic mode)":
+    elif task == "Run apscale (basic mode)":
         b_pe_merging.main(project_folder)
         c_primer_trimming.main(project_folder)
         d_quality_filtering.main(project_folder)
@@ -751,482 +777,169 @@ def merge_tables(read_table_path, taxonomy_table_path):
 
     st.success('✅ Tables successfully merged!')
 
-def main():
+########################################################################################################################
+# Page Setup
+st.set_page_config(
+    page_title="APSCALE-GUI",
+    page_icon="🧬",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
 
-    st.set_page_config(page_title="APSCALE-GUI", page_icon="🧬", layout="wide")
+@st.cache_data(ttl=86400, show_spinner=False)
+def get_update_messages(packages):
+    # The update check needs internet: run it only once per day (cached) instead of on every click
+    messages = []
+    for pkg in packages:
+        try:
+            installed_version = importlib.metadata.version(pkg)
+            checker = UpdateChecker()
+            result = checker.check(package_name=pkg, package_version=installed_version)
+            if result:
+                print(f'\n{result}\n$ pip install --upgrade {pkg}\n')
+                messages.append(f'{result}\n\n$ pip install --upgrade {pkg}')
+        except Exception:
+            pass # offline or package not installed via pip
+    return messages
+
+def refresh_button():
+    # Streamlit only looks for new files when the page reloads: this button reloads the page
+    if st.button("🔄 Refresh files and folders", key='refresh_button'):
+        st.session_state.pop("_last_settings_xlsx", None)
+        st.rerun()
+
+def project_selected():
+    # Pages that need a project show this hint
+    if project_folder is not None:
+        return True
+    st.warning('Please select an APSCALE project in the sidebar first.')
+    return False
+
+########################################################################################################################
+# Sidebar: Working directory & Project selection
+
+# These variables are used by all pages
+path_to_projects = Path('.')
+database_folder = Path('.')
+tagging_scheme_folder = Path('.')
+project_folder = None
+project_name = ''
+
+with st.sidebar:
+    apscale_gui_version = get_package_versions_disp("apscale_gui")
+    st.markdown(f"### APSCALE-GUI v{apscale_gui_version}" if apscale_gui_version else "### APSCALE-GUI")
+    for message in get_update_messages(["apscale_gui", "apscale", "apscale_blast", "boldigger3"]):
+        st.info(message)
+
+    #####################################
+    # Working directory (read user_data.txt)
+    script_path = Path(__file__).resolve()
+    user_data_txt = script_path.parent / '_user_data' / 'user_data.txt'
+
+    default_value = ""
+    if user_data_txt.exists():
+        with open(user_data_txt, 'r', encoding='utf-8') as f:
+            default_value = f.read().strip()  # strip removes newlines/spaces
+
+    with st.expander('📂 Working directory', expanded=default_value == ''):
+        path_to_projects = Path(st.text_input('Path to your APSCALE projects folder:', value=default_value, key='path_to_projects'))
+        if st.button(label='💾 Remember project folder', key='remember_project_folder', width='stretch'):
+            user_data_txt.parent.mkdir(parents=True, exist_ok=True)
+            with open(user_data_txt, 'w', encoding='utf-8') as f:
+                f.write(str(path_to_projects))
+            st.success(f"Saved project folder!")
+
+    database_folder = path_to_projects / 'APSCALE_databases'
+    tagging_scheme_folder = path_to_projects / 'APSCALE_tagging_schemes'
+
+    if path_to_projects == Path('.'):
+        st.info('Please enter the path to your APSCALE projects folder.')
+
+    elif not path_to_projects.is_dir():
+        st.error("The given path does not exist or is not a directory.")
+
+    else:
+        if not database_folder.exists() or not tagging_scheme_folder.exists():
+            st.warning("Please first initialise the database and tagging scheme folder.")
+            if st.button('Create database and tagging scheme folders', width='stretch'):
+                os.makedirs(database_folder, exist_ok=True)
+                os.makedirs(tagging_scheme_folder, exist_ok=True)
+                st.rerun()
+
+        #####################################
+        st.write(""" #### 🗂️ Project """)
+
+        # Collect only folders that contain "_apscale" in their name
+        apscale_folders = [f for f in path_to_projects.iterdir() if f.is_dir() and "_apscale" in f.name]
+
+        if apscale_folders:
+            project_folder = st.selectbox(
+                "Active project:",
+                sorted(apscale_folders, key=lambda p: p.name.lower()),  # sort by name only
+                format_func=lambda p: p.name,
+                key='active_project'
+            )
+            project_name = project_folder.name.replace('_apscale', '')
+        else:
+            st.warning("No APSCALE project folders found here.")
+
+        # Create a new project
+        with st.expander('➕ Create new project'):
+            st.text_input(label='Name of the new project:', key='new_project_name')
+            if st.button('⚙️ Create project', width='stretch'):
+                if st.session_state['new_project_name'] != '':
+                    a_create_project.create_project(path_to_projects / st.session_state['new_project_name'])
+                    st.success('Created new project folder!')
+                    st.rerun()
+                else:
+                    st.error('Please enter a valid project name!')
+
+        if project_folder is not None:
+            if st.button('📂 Open project folder', width='stretch'):
+                open_folder(project_folder)
+
+
+########################################################################################################################
+# PAGES
+########################################################################################################################
+
+########################################################################################################################
+# Home
+def page_home():
+    st.title('🧬 APSCALE-GUI')
+    refresh_button()
+    st.markdown('Process your DNA metabarcoding raw data from demultiplexing to taxonomic assignment. Use the **pages in the sidebar** to navigate between the steps.')
 
     check_dependencies()
 
-    # Sidebar inputs & outputs
-    with st.sidebar:
-        apscale_gui_version = get_package_versions_disp("apscale_gui")
-        st.markdown(f"# APSCALE-GUI v{apscale_gui_version}")
-        check_package_update_disp(["apscale_gui", "apscale", "apscale_blast", "boldigger3"])
-        st.divider()
+    if project_folder is not None:
+        n_raw = len(glob.glob(str(project_folder / '01_raw_data' / 'data' / '*.fastq.gz')))
+        n_demultiplexed = len(glob.glob(str(project_folder / '02_demultiplexing' / 'data' / '*.fastq.gz')))
+        n_fasta = len(glob.glob(str(project_folder / '11_read_table' / 'data' / '*.fasta')))
+        n_databases = len(glob.glob(str(database_folder / '*')))
 
-        # read user_data.txt
-        script_path = Path(__file__).resolve()
-        user_data_txt = script_path.parent / '_user_data' / 'user_data.txt'
-
-        default_value = ""
-        if user_data_txt.exists():
-            with open(user_data_txt, 'r', encoding='utf-8') as f:
-                default_value = f.read().strip()  # strip removes newlines/spaces
-
-        # Get user input
-        path_to_projects = Path(st.text_input('Enter Path to APSCALE Projects', value=default_value))
-        database_folder = path_to_projects / 'APSCALE_databases'
-        tagging_scheme_folder = path_to_projects / 'APSCALE_tagging_schemes'
-
-        if path_to_projects == Path('.'):
-            st.write('Please select your APSCALE projects folder.')
-        else:
-            try:
-                # Collect only folders that contain "_apscale" in their name
-                if path_to_projects.exists() and path_to_projects.is_dir():
-                    apscale_folders = [
-                        f for f in path_to_projects.iterdir()
-                        if f.is_dir() and "_apscale" in f.name
-                    ]
-
-                    if st.button(label='Remember project folder', key='remember_project_folder', use_container_width=True):
-                        script_path = Path(__file__).resolve()
-                        user_data_txt = script_path.parent / '_user_data' / 'user_data.txt'
-                        user_data_txt.parent.mkdir(parents=True, exist_ok=True)
-                        with open(user_data_txt, 'w', encoding='utf-8') as f:
-                            f.write(str(path_to_projects))
-                        st.success(f"Saved project folder!")
-
-                    if apscale_folders:
-                        project_folder = st.selectbox(
-                            "Select an APSCALE project folder:",
-                            sorted(apscale_folders, key=lambda p: p.name.lower()),  # sort by name only
-                            format_func=lambda p: p.name
-                        )
-                        project_name = project_folder.name.replace('_apscale', '')
-                        if st.button('Open project folder', use_container_width=True):
-                            open_folder(project_folder)
-
-                    else:
-                        st.warning("No APSCALE project folders found here.")
-
-                else:
-                    st.error("The given path does not exist or is not a directory.")
-
-                if not database_folder.exists() or not tagging_scheme_folder.exists():
-                    st.error("Please first initialise the database and tagging scheme folder.")
-                    if st.button('Create database and tagging scheme folders', use_container_width=True):
-                        os.makedirs(database_folder, exist_ok=True)
-                        os.makedirs(tagging_scheme_folder, exist_ok=True)
-                        st.rerun()
-
-                st.markdown("---")
-                st.subheader('Create new project')
-                st.text_input(label='Enter name of new project', key='new_project_name')
-                new_project_path = path_to_projects / Path(st.session_state['new_project_name'])
-                if new_project_path != path_to_projects:
-                    if st.button('Create new project', use_container_width=True):
-                        a_create_project.create_project(new_project_path)
-                        st.success('Create new project folder!')
-
-                st.markdown("---")
-                st.subheader('APSCALE databases')
-                n_databases = len(glob.glob(str(database_folder / '*')))
-                st.info(f'{n_databases} databases available')
-
-                if st.button('Open Database Hub', use_container_width=True):
-                    webbrowser.open('https://seafile.rlp.net/d/c172d076de1e4c45b594/')
-                if st.button('Download All Latest Databases', use_container_width=True):
-                    public_url = 'https://seafile.rlp.net/d/c172d076de1e4c45b594/?p=%2FLatest&mode=list'
-                    download_seafile_zip(public_url, database_folder)
-                if st.button('Open APSCALE database folder', use_container_width=True):
-                    open_folder(database_folder)
-
-            except Exception as e:
-                st.error(f"An error occurred: {e}")
-
-        st.markdown("---")
-        st.subheader("Refresh")
-
-        if st.button("🔄 Refresh files and folders", use_container_width=True):
-            st.session_state.pop("_last_settings_xlsx", None)
-            st.success("Files and folders refreshed.")
-
-
-    ####################################################################################################################
-    if not path_to_projects.exists() and not path_to_projects.is_dir():
-        st.info('Please select a project to continue!')
-    elif 'project_folder' not in locals():
-        st.info('Project folder is not selected yet!')
+        st.write(f"### Active project: {project_folder.name}")
+        col1, col2, col3, col4 = st.columns(4)
+        col1.metric('Raw files', f'{n_raw:,}')
+        col2.metric('Demultiplexed files', f'{n_demultiplexed:,}')
+        col3.metric('Read table FASTA files', f'{n_fasta:,}')
+        col4.metric('Databases', f'{n_databases:,}')
     else:
-        ################################################################################################################
-        # Raw data check
-        st.header("APSCALE Raw Data Processing")
+        st.info('👈 Start by entering your APSCALE projects folder in the sidebar and select a project.')
 
-        raw_data = glob.glob(str(project_folder / '01_raw_data' / 'data' / '*.fastq.gz'))
-        n_raw_data = len(raw_data)
-        if n_raw_data == 0:
-            st.info('No raw data files to demultiplex!')
-        else:
-            #############################################################################################################
-            # Demultiplexer2
-            st.subheader("Demultiplexer2")
-            st.info(f"Found {n_raw_data} files for demultiplexing!")
+    st.markdown("""
+    #### Workflow
+    1. **🔀 Demultiplexing** – demultiplex your raw data (skip this if your data is already demultiplexed).
+    2. **🧬 APSCALE** – adjust the settings and run the raw data processing.
+    3. **🎯 APSCALE-BLAST** or **🔎 BOLDigger3** – assign taxonomy to your sequences.
+    4. **📊 Data Analysis** – continue with the APSCALE analysis module or TaxonTableTools2.
+    """)
 
-            # Locate Demultiplexer2 package and primersets
-            spec = importlib.util.find_spec("demultiplexer2")
-            demultiplexer2_path = Path(spec.origin).parent
-            primersets_path = demultiplexer2_path / "data" / "primersets"
-            primersets = [f for f in primersets_path.iterdir() if f.is_file() and "_primerset" in f.name]
-
-            with st.expander("📑 Manage primer sets", expanded=True):
-                # Select existing primer set
-                active_primerset = st.selectbox(
-                    "Select from existing primer sets:",
-                    sorted(primersets, key=lambda p: p.name.lower()),
-                    format_func=lambda p: p.name,
-                    key="active_primerset"
-                )
-                if st.button('Open primer set folder'):
-                    open_folder(primersets_path)
-
-                # Input fields to create new primer set
-                st.markdown("**➕ Create new primer set**")
-                col1, col2 = st.columns(2)
-                with col1:
-                    st.text_input("Primer set name", key="primerset_name")
-                with col2:
-                    st.text_input("Number of primers", key="n_primers")
-
-                # Action buttons
-                col3, col4 = st.columns(2)
-                with col3:
-                    if st.button("Create new primer set", use_container_width=True):
-                        create_primerset(
-                            st.session_state['primerset_name'],
-                            int(st.session_state['n_primers'])
-                        )
-                        st.success(f"New primer set '{st.session_state['primerset_name']}' created")
-                with col4:
-                    if st.button("Open selected primer set", use_container_width=True):
-                        open_file(st.session_state["active_primerset"])
-
-            if active_primerset:
-                with st.expander("🏷️ Manage tagging schemes", expanded=True):
-                    # Select existing tagging scheme
-                    tagging_schemes = [
-                        f for f in tagging_scheme_folder.iterdir()
-                        if f.is_file() and "_tagging_scheme" in f.name and not f.name.startswith(".")
-                    ]
-                    active_tagging_scheme = st.selectbox(
-                        "Select from existing tagging schemes:",
-                        sorted(tagging_schemes, key=lambda p: p.name.lower()),
-                        format_func=lambda p: p.name,
-                        key="active_tagging_scheme"
-                    )
-
-                    if st.button("Open selected tagging scheme", use_container_width=True):
-                        open_file(st.session_state["active_tagging_scheme"])
-                    create_new_tagging_scheme = st.toggle('Create new tagging scheme')
-                    if create_new_tagging_scheme == True:
-                        st.markdown("**➕ Create new tagging scheme**")
-                        st.text_input(label='Enter name of new tagging scheme name:', key='tagging_scheme_name')
-                        if st.session_state['tagging_scheme_name'] != '':
-                            create_tagging_scheme(
-                                st.session_state['tagging_scheme_name'],
-                                project_folder / '01_raw_data' / 'data',
-                                st.session_state['active_primerset'],
-                                path_to_projects
-                            )
-
-            if active_primerset and active_tagging_scheme:
-                with st.expander("🔀 Demultiplexing", expanded=True):
-                    st.success('All required demultiplexing information is provided!')
-                    st.write(f"Primer set: **{st.session_state['active_primerset'].name}**")
-                    st.write(f"Tagging scheme: **{st.session_state['active_tagging_scheme'].name}**")
-                    output_dir = project_folder / '02_demultiplexing' / 'data'
-                    st.write(f"Output directory: **{output_dir}**")
-
-                    move_files = st.checkbox("Move raw files to 'processed' after demultiplexing?", value=True)
-                    if st.button('Begin demultiplexing', use_container_width=True):
-                        st.info('Starting demultiplexing! Please refer to the terminal for live outputs!')
-                        print('')
-                        demultiplexing(st.session_state['active_primerset'], st.session_state['active_tagging_scheme'],output_dir)
-                        if move_files:
-                            move_raw_files(project_folder)
-                            st.success('Finished demultiplexing and moved raw files!')
-                        else:
-                            st.success('Finished demultiplexing (raw files left in place).')
-                        print('')
-                        st.rerun()
-
-        ################################################################################################################
-        demultiplexing_data = glob.glob(str(project_folder / '02_demultiplexing' / 'data' / '*.fastq.gz'))
-        n_demultiplexing_data = len(demultiplexing_data)
-        if n_demultiplexing_data == 0:
-            st.markdown("---")
-            st.error(f'No input data files were found! Please copy your .fastq.gz files to "{project_folder}/02_demultiplexing/data"')
-
-        else:
-            st.info(f'Found {n_demultiplexing_data} files to proceed raw data analysis!')
-
-            ################################################################################################################
-            # Input
-            settings_xlsx = project_folder / f'Settings_{project_name}.xlsx'
-
-            if not settings_xlsx.exists():
-                st.warning('⚠️ Could not find the settings file!')
-            else:
-
-                # Read Settings file
-                settings_dfs = pd.read_excel(settings_xlsx, sheet_name=None)
-                # Replace NaN with empty string in all sheets
-                for sheet_name, df in settings_dfs.items():
-                    settings_dfs[sheet_name] = df.fillna('')
-                if st.session_state.get("_last_settings_xlsx") != settings_xlsx:
-                    st.session_state["_last_settings_xlsx"] = settings_xlsx
-                    read_settings_file(settings_xlsx, settings_dfs)
-
-                ############################################################################################################
-                st.subheader('APSCALE4')
-                # General settings
-                with st.expander("⚙️ General settings", expanded=False):
-                    col1, col2 = st.columns(2)
-                with col1:
-                    st.text_input(label='cores to use', key='cores to use', help=n_cores_help)
-                with col2:
-                    st.text_input(label='compression level', key='compression level', help=compression_level_help)
-                # PE Merging
-                with st.expander("🔗 PE Merging", expanded=False):
-                    col1, col2, col3 = st.columns(3)
-                with col1:
-                    st.text_input(label='Maximum difference (%)', key='maxdiffpct', help=b_pe_merging_help)
-                with col2:
-                    st.text_input(label='Maximum differences', key='maxdiffs')
-                with col3:
-                    st.text_input(label='Minimum overlap length', key='minovlen')
-                # Primer trimming
-                with st.expander("🧬 Primer trimming", expanded=True):
-                    col1, col2, col3 = st.columns(3)
-                with col1:
-                    st.text_input(label="P5 Primer (5' - 3')", key="P5 Primer (5' - 3')", help=c_primer_trimming_help)
-                with col2:
-                    st.text_input(label="P7 Primer (5' - 3')", key="P7 Primer (5' - 3')")
-                with col3:
-                    st.selectbox(label='Anchoring', options=[True, False], key='anchoring')
-                # Quality filtering
-                with st.expander("📉 Quality filtering", expanded=True):
-                    col1, col2, col3 = st.columns(3)
-                with col1:
-                    st.text_input(label="Maximum Expected Error", key='maxEE', help=d_quality_filtering_help)
-                with col2:
-                    st.text_input(label="Minimum length", key='min length')
-                with col3:
-                    st.text_input(label="Maximum length", key='max length')
-                # Dereplication
-                with st.expander("🔁 Dereplication", expanded=False):
-                    st.text_input(label='Minimum sequence abundance', key='minimum sequence abundance', help=e_dereplication_help)
-                # Denoising
-                with st.expander("✨ Denoising", expanded=False):
-                    col1, col2, col3 = st.columns(3)
-                with col1:
-                    st.selectbox(label='Perform denoising', options=[True, False], key='perform denoising', help=f_denoising_help)
-                with col2:
-                    st.text_input(label='alpha', key='alpha')
-                with col3:
-                    st.selectbox(label='Threshold type', options=['absolute', 'relative', 'power law'], key='threshold type', help=f_denoising_threshold_help)
-                    if st.session_state['threshold type'] == 'power law':
-                        st.info('Power-law provides a data-driven threshold.')
-                    else:
-                        st.text_input(label='Size threshold [absolute nr / %]', key='size threshold [absolute nr / %]')
-                # SWARM Clustering
-                with st.expander("🐝 SWARM Clustering", expanded=False):
-                    st.selectbox(label='Perform SWARM clustering', options=[True, False], key='perform swarm clustering', help=g_swarm_clustering_help)
-                # Replicate Merging
-                with st.expander("🧪 Replicate Merging", expanded=False):
-                    col1, col2, col3 = st.columns(3)
-                with col1:
-                    st.selectbox(label='Perform replicate merging', options=[True, False], key='perform replicate merging')
-                with col2:
-                    st.text_input(label='Replicate delimiter', key='replicate delimiter')
-                with col3:
-                    st.text_input(label='Minimum replicate presence', key='minimum replicate presence')
-                # NC removal
-                with st.expander("🚫 NC removal", expanded=False):
-                    col1, col2 = st.columns(2)
-                with col1:
-                    st.selectbox(label='Negative control removal', options=[True, False], key='perform nc removal')
-                with col2:
-                    st.text_input(label='Negative control prefix', key='negative control prefix')
-                # Generate Read Table
-                with st.expander("📊 Generate Read Table", expanded=False):
-                    col1, col2 = st.columns(2)
-                with col1:
-                    st.selectbox(label='Generate read table', options=[True, False], key='generate read table', help=j_generate_read_table_help)
-                with col2:
-                    st.text_input(label='Sequence group threshold', key='sequence group threshold')
-
-                ############################################################################################################
-                st.subheader('Run apscale')
-                options = ['Run apscale (basic mode)', 'Run apscale (complete mode)', 'PE-merging', 'Primer-trimming', 'Quality-filtering', 'Dereplication', 'Denoising', 'SWARM clustering', 'Replicate merging', 'NC removal', 'Generate read table']
-                col1, col2 = st.columns(2)
-                with col1:
-                    run_mode = st.selectbox(label='Select module to run', options=options, index=0, key='run_apscale_mode')
-                with col2:
-                    selected_module = False
-                    modules_to_run = []
-                    if run_mode not in ['Run apscale (basic mode)', 'Run apscale (complete mode)']:
-                        selected_module = st.selectbox(label='Select module(s) to run', options=['Run all following modules', 'Run selected module only'], key='run_apscale_mode_continous')
-                        if selected_module == 'Run all following modules':
-                            selected_module_basic = st.selectbox(label='Run in basic mode', options=['Yes', 'No'], key='selected_module_basic')
-                if selected_module == 'Run all following modules':
-                    module_loc = options.index(run_mode)
-                    modules_to_run = options[module_loc:]
-                    if selected_module_basic == 'Yes':
-                        modules_to_run = [i for i in modules_to_run if i not in ['Replicate merging', 'NC removal']]
-                    modules_disp = ' -> '.join(modules_to_run)
-                    st.info(f'All following modules will be run:\n\n{modules_disp}')
-
-                if st.session_state["P5 Primer (5' - 3')"] == '' or st.session_state["P7 Primer (5' - 3')"] == '' or st.session_state['min length'] == '' or st.session_state['max length'] =='':
-                    st.error('Please fill out all required fields!')
-                elif float(st.session_state["sequence group threshold"]) >= 1:
-                    st.error('Please choose a sequence group threshold between 0 and 0.99.\n\nESVs are generated seperately!')
-                else:
-                    if st.session_state['run_apscale_mode'] == 'Run apscale (basic mode)':
-                        st.info('The "Basic mode" mode skips "Replicate merging" and "NC removal".')
-                    if st.session_state['run_apscale_mode'] == 'Run apscale (complete mode)':
-                        st.info('The "Complete mode" runs all modules (except specifically disabled above).')
-                    if st.button('Start raw data analysis'):
-                        update_settings_file(settings_xlsx, settings_dfs)
-                        run_apscale(st.session_state['run_apscale_mode'], project_folder, modules_to_run)
-
-                ############################################################################################################
-                st.markdown("---")
-                st.header("APSCALE BLAST")
-                st.subheader('Settings')
-                # General settings
-                with st.expander("⚙️ General settings", expanded=False):
-                    col1, col2 = st.columns(2)
-                with col1:
-                    st.text_input(label='n_cores', key='n_cores', value=multiprocessing.cpu_count()-2)
-                    st.text_input(label='subset_size', key='subset_size', value=100)
-                with col2:
-                    st.selectbox(label='Task', key='task', options=['blastn', 'megablast', 'dc-megablast'], index=1)
-                    st.text_input(label='max_target_seqs', key='max_target_seqs', value=20)
-                # Database & query
-                available_databases = {Path(i).name: Path(i) for i in glob.glob(str(path_to_projects / 'APSCALE_databases' / '*')) if Path(i).is_dir()}
-                available_fasta_files = {Path(i).name:Path(i) for i in glob.glob(str(project_folder / '11_read_table' / 'data' / '*.fasta'))}
-                with st.expander("🗄️ Database & Query", expanded=False):
-                    st.selectbox(label='Database', key='database', options=sorted(available_databases.keys()))
-                    st.selectbox(label='Query FASTA', key='query_fasta', options=sorted(available_fasta_files.keys()))
-                # Thresholds
-                with st.expander("⚖️ Thresholds", expanded=False):
-                    col1, col2 = st.columns(2)
-                    with col1:
-                        st.text_input(label='Species (%)', key='t_species', value=98)
-                        st.text_input(label='Genus (%)', key='t_genus', value=95)
-                        st.text_input(label='Family (%)', key='t_family', value=90)
-                        st.text_input(label='Order (%)', key='t_order', value=87)
-                        st.text_input(label='Class (%)', key='t_class', value=85)
-                    with col2:
-                        st.selectbox(label='Masking', key='masking', options=[True, False], index=0)
-                        filter_mode_dict = {'similarity -> e-value -> rating (optional)':"1", 'e-value -> similarity -> rating (optional)':"2", 'similarity -> rating (optional)':"3"}
-                        filter_mode_key = st.selectbox(label='Filter mode', key='filter_mode_key', options=filter_mode_dict.keys())
-                        st.session_state["filter_mode"] = filter_mode_dict[filter_mode_key]
-                        st.selectbox(label='Rating range', key='rating_range', options=[i for i in range(0, 11)], index=5)
-                        st.selectbox(label='Similarity range', key='sim_range', options=[i for i in range(0, 11)], index=0)
-                # Run blast
-                st.subheader('Run apscale-blast')
-                if st.button(f'Start taxonomic assignment'):
-                    run_apscale_blast(project_folder, available_fasta_files, available_databases)
-
-                ############################################################################################################
-                st.markdown("---")
-                st.header("BOLDigger3")
-                st.subheader('Settings')
-                # General settings
-                available_databases = {Path(i).name:Path(i) for i in glob.glob(str(path_to_projects / 'APSCALE_databases' / '*.duckdb'))}
-                with st.expander("🗄️ Database & Operating Mode", expanded=False):
-                    col1, col2, col3 = st.columns(3)
-                    with col1:
-                        boldigger_db_file = st.selectbox(label='Local BOLD database file', key='boldigger_db_file', options=list(available_databases.keys()))
-                        st.selectbox(label='Query FASTA', key='bold_query_fasta', options=list(available_fasta_files.keys()))
-                    with col2:
-                        bold_modes = {
-                                        'Rapid Species Search': 1,
-                                        'Genus and Species Search': 2,
-                                        'Exhaustive Search': 3
-                                    }
-                        st.selectbox(label='Operating mode', key='bold_mode', options=list(bold_modes.keys()))
-                        bold_databases = {
-                                        'ANIMAL LIBRARY (PUBLIC)': 1,
-                                        'ANIMAL SPECIES-LEVEL LIBRARY (PUBLIC + PRIVATE)': 2,
-                                        'ANIMAL LIBRARY (PUBLIC+PRIVATE)': 3,
-                                        'VALIDATED CANADIAN ARTHROPOD LIBRARY': 4,
-                                        'PLANT LIBRARY (PUBLIC)': 5,
-                                        'FUNGI LIBRARY (PUBLIC)': 6,
-                                        'ANIMAL SECONDARY MARKERS (PUBLIC)': 7,
-                                        'VALIDATED ANIMAL RED LIST LIBRARY': 8
-                                    }
-                        st.selectbox(label='BOLD database', key='bold_database', options=list(bold_databases.keys()))
-                    with col3:
-                        st.text_input("Enter BOLD user name", key="bold_user")
-                        st.text_input("Enter BOLD password", type="password", key="bold_password")
-                # Thresholds
-                with st.expander("⚖️ Thresholds", expanded=False):
-                    col1, col2 = st.columns(2)
-                    with col1:
-                        st.text_input(label='Species (%)', key='bold_species', value=97)
-                        st.text_input(label='Family (%)', key='bold_family', value=90)
-                        st.text_input(label='Class (%)', key='bold_class', value=75)
-                    with col2:
-                        st.text_input(label='Genus (%)', key='bold_genus', value=95)
-                        st.text_input(label='Order (%)', key='bold_order', value=85)
-
-                st.subheader('Run BOLDigger3')
-                if not st.session_state['boldigger_db_file']:
-                    st.info('No local BOLD database file found: Latest Database file will be downloaded.')
-
-                if st.button(f'Download latest BOLD database', use_container_width=True):
-                    if st.session_state['bold_user'] and st.session_state['bold_password']:
-                        bold_download_folder = path_to_projects / 'APSCALE_databases'
-                        run_boldigger3_db_download(bold_download_folder, st.session_state['bold_user'], st.session_state['bold_password'])
-                    else:
-                        st.error('Please provide a BOLD user name and password.')
-                if st.session_state['boldigger_db_file']:
-                    if st.button(f'Start taxonomic assignment against BOLD', use_container_width=True):
-                        db_path = available_databases[st.session_state['boldigger_db_file']]
-                        run_boldigger3_identification(available_fasta_files, bold_modes, bold_databases, db_path)
-                else:
-                    st.info('Please download the latest BOLD database first.')
-
-                ############################################################################################################
-                st.markdown("---")
-                st.header("📊 Data analysis")
-                with st.expander("✨ Apscale Analysis Module", expanded=False):
-                    st.write("Open the Apscale analysis module in a new window.")
-                    if st.button("Open APSCALE analysis window"):
-                        cmd = ["apscale", "--analyze", project_folder]
-                        if sys.platform != "win32":
-                            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, preexec_fn=os.setpgrp)
-                        else:
-                            subprocess.Popen(cmd, creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
-                        st.success("APSCALE analysis module started — it will open in a new browser tab.")
-
-                with st.expander("🧩 TaxonTableTools2", expanded=False):
-                    st.write(
-                        "Combine your read and taxonomy tables into a single, merged table for TaxonTableTools2.\n\n"
-                        "TaxonTableTools2 (TTT) is an easy-to-use graphical software designed for the analysis"
-                        "and visualization of DNA metabarcoding data. It enables biologists and researchers"
-                        "without bioinformatics experience to explore taxonomic datasets quickly, reproducibly,"
-                        "and interactively through a modern graphical user interface."
-                        )
-                    if st.button('Learn More'):
-                        webbrowser.open("https://github.com/TillMacher/TaxonTableTools2")
-
-        ############################################################################################################
-        st.markdown("---")
-        st.header("📚 Links and Tutorials")
+    ############################################################################################################
+    st.divider()
+    st.markdown("## 📚 Links and Tutorials")
+    col1, col2 = st.columns(2)
+    with col1:
         # GitHub Projects
         with st.expander("🔗 GitHub Repositories", expanded=False):
             st.markdown("""
@@ -1250,6 +963,7 @@ def main():
             st.markdown("""
             - [APSCALE Manual (PDF)](https://github.com/DominikBuchner/apscale/blob/main/manual/apscale_manual.pdf)  
             """)
+    with col2:
         # Citations
         with st.expander("📑 Citations", expanded=False):
             st.markdown("""
@@ -1270,7 +984,480 @@ def main():
         with st.expander("📦 Package versions", expanded=False):
             get_package_versions()
 
-if __name__ == "__main__":
-    main()
+########################################################################################################################
+# Demultiplexing
+def page_demultiplexing():
+    st.title('🔀 Demultiplexing')
+    refresh_button()
+    st.markdown(
+        "Demultiplex your raw data with **Demultiplexer2**. Raw files are expected in `01_raw_data/data`, "
+        "the demultiplexed files are written to `02_demultiplexing/data`. "
+        "If your data is already demultiplexed, copy it directly to `02_demultiplexing/data` and continue with **🧬 APSCALE**.")
+    if not project_selected():
+        return
 
+    # Pre-validate raw data
+    check_fq_files(project_folder)
 
+    raw_data = glob.glob(str(project_folder / '01_raw_data' / 'data' / '*.fastq.gz'))
+    n_raw_data = len(raw_data)
+    if n_raw_data == 0:
+        st.info(f'No raw data files to demultiplex in "{project_folder / "01_raw_data" / "data"}".')
+        return
+
+    st.success(f"Found {n_raw_data} files for demultiplexing!")
+
+    # Locate Demultiplexer2 package and primersets
+    spec = importlib.util.find_spec("demultiplexer2")
+    demultiplexer2_path = Path(spec.origin).parent
+    primersets_path = demultiplexer2_path / "data" / "primersets"
+    primersets = [f for f in primersets_path.iterdir() if f.is_file() and "_primerset" in f.name]
+    active_tagging_scheme = None
+
+    st.write('#### 1) Primer set')
+    with st.container(border=True):
+        # Select existing primer set
+        active_primerset = st.selectbox(
+            "Select from existing primer sets:",
+            sorted(primersets, key=lambda p: p.name.lower()),
+            format_func=lambda p: p.name,
+            key="active_primerset"
+        )
+        col1, col2 = st.columns(2)
+        with col1:
+            if st.button("📄 Open selected primer set", width='stretch'):
+                open_file(st.session_state["active_primerset"])
+        with col2:
+            if st.button('📂 Open primer set folder', width='stretch'):
+                open_folder(primersets_path)
+
+        # Input fields to create new primer set
+        with st.expander("➕ Create new primer set"):
+            col1, col2 = st.columns(2)
+            with col1:
+                st.text_input("Primer set name", key="primerset_name")
+            with col2:
+                st.text_input("Number of primers", key="n_primers")
+            if st.button("⚙️ Create primer set", width='stretch'):
+                create_primerset(
+                    st.session_state['primerset_name'],
+                    int(st.session_state['n_primers'])
+                )
+                st.success(f"New primer set '{st.session_state['primerset_name']}' created")
+
+    if active_primerset:
+        st.write('#### 2) Tagging scheme')
+        with st.container(border=True):
+            # Select existing tagging scheme
+            tagging_schemes = [
+                f for f in tagging_scheme_folder.iterdir()
+                if f.is_file() and "_tagging_scheme" in f.name and not f.name.startswith(".")
+            ]
+            active_tagging_scheme = st.selectbox(
+                "Select from existing tagging schemes:",
+                sorted(tagging_schemes, key=lambda p: p.name.lower()),
+                format_func=lambda p: p.name,
+                key="active_tagging_scheme"
+            )
+
+            if st.button("📄 Open selected tagging scheme", width='stretch'):
+                open_file(st.session_state["active_tagging_scheme"])
+            create_new_tagging_scheme = st.toggle('➕ Create new tagging scheme')
+            if create_new_tagging_scheme == True:
+                st.text_input(label='Enter name of new tagging scheme name:', key='tagging_scheme_name')
+                if st.session_state['tagging_scheme_name'] != '':
+                    create_tagging_scheme(
+                        st.session_state['tagging_scheme_name'],
+                        project_folder / '01_raw_data' / 'data',
+                        st.session_state['active_primerset'],
+                        path_to_projects
+                    )
+
+    if active_primerset and active_tagging_scheme:
+        st.write('#### 3) Run Demultiplexer2')
+        with st.container(border=True):
+            output_dir = project_folder / '02_demultiplexing' / 'data'
+            st.write(f"Primer set: **{st.session_state['active_primerset'].name}**")
+            st.write(f"Tagging scheme: **{st.session_state['active_tagging_scheme'].name}**")
+            st.write(f"Output directory: **{output_dir}**")
+
+            move_files = st.checkbox("Move raw files to 'processed' after demultiplexing?", value=True)
+            if st.button('🔀 Begin demultiplexing', type='primary', width='stretch'):
+                st.info('Starting demultiplexing! Please refer to the terminal for live outputs!')
+                print('')
+                demultiplexing(st.session_state['active_primerset'], st.session_state['active_tagging_scheme'],output_dir)
+                if move_files:
+                    move_raw_files(project_folder)
+                    st.success('Finished demultiplexing and moved raw files!')
+                else:
+                    st.success('Finished demultiplexing (raw files left in place).')
+                print('')
+                st.rerun()
+
+########################################################################################################################
+# APSCALE
+def page_apscale():
+    st.title('🧬 APSCALE')
+    refresh_button()
+    st.markdown(
+        "Adjust the settings of your project and run the raw data processing. "
+        "The settings are stored in the project's settings file and are **saved when you start the analysis**.")
+    if not project_selected():
+        return
+
+    check_dependencies()
+    check_fq_files(project_folder)
+
+    demultiplexing_data = glob.glob(str(project_folder / '02_demultiplexing' / 'data' / '*.fastq.gz'))
+    n_demultiplexing_data = len(demultiplexing_data)
+    if n_demultiplexing_data == 0:
+        st.error(f'No input data files were found! Please copy your .fastq.gz files to "{project_folder}/02_demultiplexing/data"')
+        return
+
+    st.success(f'Found {n_demultiplexing_data} files to proceed raw data analysis!')
+
+    settings_xlsx = project_folder / f'Settings_{project_name}.xlsx'
+    if not settings_xlsx.exists():
+        st.warning(f'⚠️ Could not find the settings file: "{settings_xlsx}"')
+        return
+
+    # Read Settings file
+    settings_dfs = pd.read_excel(settings_xlsx, sheet_name=None)
+    # Replace NaN with empty string in all sheets
+    for sheet_name, df in settings_dfs.items():
+        settings_dfs[sheet_name] = df.fillna('')
+    # Streamlit forgets the widget values when you switch pages: then simply read the settings file again
+    if st.session_state.get("_last_settings_xlsx") != settings_xlsx or 'maxEE' not in st.session_state:
+        st.session_state["_last_settings_xlsx"] = settings_xlsx
+        read_settings_file(settings_xlsx, settings_dfs)
+
+    ############################################################################################################
+    st.write('#### 1) Settings')
+    col_left, col_right = st.columns(2)
+    with col_left:
+        # General settings
+        with st.expander("⚙️ General settings", expanded=False):
+            col1, col2 = st.columns(2)
+            with col1:
+                st.text_input(label='cores to use', key='cores to use', help=n_cores_help)
+            with col2:
+                st.text_input(label='compression level', key='compression level', help=compression_level_help)
+        # PE Merging
+        with st.expander("🔗 PE Merging", expanded=False):
+            col1, col2, col3 = st.columns(3)
+            with col1:
+                st.text_input(label='Maximum difference (%)', key='maxdiffpct', help=b_pe_merging_help)
+            with col2:
+                st.text_input(label='Maximum differences', key='maxdiffs')
+            with col3:
+                st.text_input(label='Minimum overlap length', key='minovlen')
+        # Primer trimming
+        with st.expander("🧬 Primer trimming", expanded=True):
+            col1, col2, col3 = st.columns(3)
+            with col1:
+                st.text_input(label="P5 Primer (5' - 3')", key="P5 Primer (5' - 3')", help=c_primer_trimming_help)
+            with col2:
+                st.text_input(label="P7 Primer (5' - 3')", key="P7 Primer (5' - 3')")
+            with col3:
+                st.selectbox(label='Anchoring', options=[True, False], key='anchoring')
+        # Quality filtering
+        with st.expander("📉 Quality filtering", expanded=True):
+            col1, col2, col3 = st.columns(3)
+            with col1:
+                st.text_input(label="Maximum Expected Error", key='maxEE', help=d_quality_filtering_help)
+            with col2:
+                st.text_input(label="Minimum length", key='min length')
+            with col3:
+                st.text_input(label="Maximum length", key='max length')
+        # Dereplication
+        with st.expander("🔁 Dereplication", expanded=False):
+            st.text_input(label='Minimum sequence abundance', key='minimum sequence abundance', help=e_dereplication_help)
+
+    with col_right:
+        # Denoising
+        with st.expander("✨ Denoising", expanded=False):
+            col1, col2, col3 = st.columns(3)
+            with col1:
+                st.selectbox(label='Perform denoising', options=[True, False], key='perform denoising', help=f_denoising_help)
+            with col2:
+                st.text_input(label='alpha', key='alpha')
+            with col3:
+                st.selectbox(label='Threshold type', options=['absolute', 'relative', 'power law'], key='threshold type', help=f_denoising_threshold_help)
+                if st.session_state['threshold type'] == 'power law':
+                    st.info('Power-law provides a data-driven threshold.')
+                else:
+                    st.text_input(label='Size threshold [absolute nr / %]', key='size threshold [absolute nr / %]')
+        # SWARM Clustering
+        with st.expander("🐝 SWARM Clustering", expanded=False):
+            st.selectbox(label='Perform SWARM clustering', options=[True, False], key='perform swarm clustering', help=g_swarm_clustering_help)
+        # Replicate Merging
+        with st.expander("🧪 Replicate Merging", expanded=False):
+            col1, col2, col3 = st.columns(3)
+            with col1:
+                st.selectbox(label='Perform replicate merging', options=[True, False], key='perform replicate merging')
+            with col2:
+                st.text_input(label='Replicate delimiter', key='replicate delimiter')
+            with col3:
+                st.text_input(label='Minimum replicate presence', key='minimum replicate presence')
+        # NC removal
+        with st.expander("🚫 NC removal", expanded=False):
+            col1, col2 = st.columns(2)
+            with col1:
+                st.selectbox(label='Negative control removal', options=[True, False], key='perform nc removal')
+            with col2:
+                st.text_input(label='Negative control prefix', key='negative control prefix')
+        # Generate Read Table
+        with st.expander("📊 Generate Read Table", expanded=False):
+            col1, col2 = st.columns(2)
+            with col1:
+                st.selectbox(label='Generate read table', options=[True, False], key='generate read table', help=j_generate_read_table_help)
+            with col2:
+                st.text_input(label='Sequence group threshold', key='sequence group threshold')
+
+    if st.button('📄 Open settings file', width='stretch'):
+        open_file(settings_xlsx)
+
+    ############################################################################################################
+    st.write('#### 2) Run APSCALE')
+    with st.container(border=True):
+        options = ['Run apscale (basic mode)', 'Run apscale (complete mode)', 'PE-merging', 'Primer-trimming', 'Quality-filtering', 'Dereplication', 'Denoising', 'SWARM clustering', 'Replicate merging', 'NC removal', 'Generate read table']
+        col1, col2 = st.columns(2)
+        with col1:
+            run_mode = st.selectbox(label='Select module to run', options=options, index=0, key='run_apscale_mode')
+        with col2:
+            selected_module = False
+            modules_to_run = []
+            if run_mode not in ['Run apscale (basic mode)', 'Run apscale (complete mode)']:
+                selected_module = st.selectbox(label='Select module(s) to run', options=['Run all following modules', 'Run selected module only'], key='run_apscale_mode_continous')
+                if selected_module == 'Run all following modules':
+                    selected_module_basic = st.selectbox(label='Run in basic mode', options=['Yes', 'No'], key='selected_module_basic')
+        if selected_module == 'Run all following modules':
+            module_loc = options.index(run_mode)
+            modules_to_run = options[module_loc:]
+            if selected_module_basic == 'Yes':
+                modules_to_run = [i for i in modules_to_run if i not in ['Replicate merging', 'NC removal']]
+            modules_disp = ' -> '.join(modules_to_run)
+            st.info(f'All following modules will be run:\n\n{modules_disp}')
+
+        if st.session_state["P5 Primer (5' - 3')"] == '' or st.session_state["P7 Primer (5' - 3')"] == '' or st.session_state['min length'] == '' or st.session_state['max length'] =='':
+            st.error('Please fill out all required fields!')
+        elif float(st.session_state["sequence group threshold"]) >= 1:
+            st.error('Please choose a sequence group threshold between 0 and 0.99.\n\nESVs are generated seperately!')
+        else:
+            if st.session_state['run_apscale_mode'] == 'Run apscale (basic mode)':
+                st.info('The "Basic mode" mode skips "Replicate merging" and "NC removal".')
+            if st.session_state['run_apscale_mode'] == 'Run apscale (complete mode)':
+                st.info('The "Complete mode" runs all modules (except specifically disabled above).')
+            if st.button('▶️ Start raw data analysis', type='primary', width='stretch'):
+                update_settings_file(settings_xlsx, settings_dfs)
+                run_apscale(st.session_state['run_apscale_mode'], project_folder, modules_to_run)
+
+########################################################################################################################
+# APSCALE-BLAST
+def page_apscale_blast():
+    st.title('🎯 APSCALE-BLAST')
+    refresh_button()
+    st.markdown(
+        "Assign taxonomy to the sequences of your read table using **blastn** against a local APSCALE database. "
+        "The results are written to `11_read_table/data`.")
+    if not project_selected():
+        return
+
+    # Databases
+    available_databases = {Path(i).name: Path(i) for i in glob.glob(str(database_folder / '*')) if Path(i).is_dir()}
+    available_fasta_files = {Path(i).name:Path(i) for i in glob.glob(str(project_folder / '11_read_table' / 'data' / '*.fasta'))}
+
+    with st.expander(f'🗄️ APSCALE databases ({len(available_databases)} available)', expanded=available_databases == {}):
+        col1, col2, col3 = st.columns(3)
+        with col1:
+            if st.button('🌐 Open Database Hub', width='stretch'):
+                webbrowser.open('https://seafile.rlp.net/d/c172d076de1e4c45b594/')
+        with col2:
+            if st.button('📥 Download All Latest Databases', width='stretch'):
+                public_url = 'https://seafile.rlp.net/d/c172d076de1e4c45b594/?p=%2FLatest&mode=list'
+                download_seafile_zip(public_url, database_folder)
+        with col3:
+            if st.button('📂 Open APSCALE database folder', width='stretch'):
+                open_folder(database_folder)
+
+    if available_fasta_files == {}:
+        st.info('No read table FASTA files found. Please run APSCALE first ("🧬 APSCALE").')
+        return
+    if available_databases == {}:
+        st.info('No APSCALE databases found. Please download a database first (see above).')
+        return
+
+    st.write('#### 1) Settings')
+    col_left, col_right = st.columns(2)
+    with col_left:
+        # Database & query
+        with st.expander("🗄️ Database & Query", expanded=True):
+            st.selectbox(label='Database', key='database', options=sorted(available_databases.keys()))
+            st.selectbox(label='Query FASTA', key='query_fasta', options=sorted(available_fasta_files.keys()))
+        # General settings
+        with st.expander("⚙️ General settings", expanded=False):
+            col1, col2 = st.columns(2)
+            with col1:
+                st.text_input(label='n_cores', key='n_cores', value=multiprocessing.cpu_count()-2)
+                st.text_input(label='subset_size', key='subset_size', value=100)
+            with col2:
+                st.selectbox(label='Task', key='task', options=['blastn', 'megablast', 'dc-megablast'], index=1)
+                st.text_input(label='max_target_seqs', key='max_target_seqs', value=20)
+    with col_right:
+        # Thresholds
+        with st.expander("⚖️ Thresholds", expanded=False):
+            col1, col2 = st.columns(2)
+            with col1:
+                st.text_input(label='Species (%)', key='t_species', value=98)
+                st.text_input(label='Genus (%)', key='t_genus', value=95)
+                st.text_input(label='Family (%)', key='t_family', value=90)
+                st.text_input(label='Order (%)', key='t_order', value=87)
+                st.text_input(label='Class (%)', key='t_class', value=85)
+            with col2:
+                st.selectbox(label='Masking', key='masking', options=[True, False], index=0)
+                filter_mode_dict = {'similarity -> e-value -> rating (optional)':"1", 'e-value -> similarity -> rating (optional)':"2", 'similarity -> rating (optional)':"3"}
+                filter_mode_key = st.selectbox(label='Filter mode', key='filter_mode_key', options=filter_mode_dict.keys())
+                st.session_state["filter_mode"] = filter_mode_dict[filter_mode_key]
+                st.selectbox(label='Rating range', key='rating_range', options=[i for i in range(0, 11)], index=5)
+                st.selectbox(label='Similarity range', key='sim_range', options=[i for i in range(0, 11)], index=0)
+
+    # Run blast
+    st.write('#### 2) Run APSCALE-BLAST')
+    if st.button(f'🎯 Start taxonomic assignment', type='primary', width='stretch'):
+        run_apscale_blast(project_folder, available_fasta_files, available_databases)
+
+########################################################################################################################
+# BOLDigger3
+def page_boldigger3():
+    st.title('🔎 BOLDigger3')
+    refresh_button()
+    st.markdown(
+        "Assign taxonomy to the sequences of your read table against the **BOLD Systems** database. "
+        "A local BOLD database file is required, which can be downloaded with your BOLD account.")
+    if not project_selected():
+        return
+
+    available_fasta_files = {Path(i).name:Path(i) for i in glob.glob(str(project_folder / '11_read_table' / 'data' / '*.fasta'))}
+    available_databases = {Path(i).name:Path(i) for i in glob.glob(str(database_folder / '*.duckdb'))}
+
+    if available_fasta_files == {}:
+        st.info('No read table FASTA files found. Please run APSCALE first ("🧬 APSCALE").')
+        return
+
+    st.write('#### 1) Settings')
+    col_left, col_right = st.columns(2)
+    with col_left:
+        # General settings
+        with st.expander("🗄️ Database & Operating Mode", expanded=True):
+            col1, col2 = st.columns(2)
+            with col1:
+                st.selectbox(label='Local BOLD database file', key='boldigger_db_file', options=list(available_databases.keys()))
+                st.selectbox(label='Query FASTA', key='bold_query_fasta', options=list(available_fasta_files.keys()))
+            with col2:
+                bold_modes = {
+                                'Rapid Species Search': 1,
+                                'Genus and Species Search': 2,
+                                'Exhaustive Search': 3
+                            }
+                st.selectbox(label='Operating mode', key='bold_mode', options=list(bold_modes.keys()))
+                bold_databases = {
+                                'ANIMAL LIBRARY (PUBLIC)': 1,
+                                'ANIMAL SPECIES-LEVEL LIBRARY (PUBLIC + PRIVATE)': 2,
+                                'ANIMAL LIBRARY (PUBLIC+PRIVATE)': 3,
+                                'VALIDATED CANADIAN ARTHROPOD LIBRARY': 4,
+                                'PLANT LIBRARY (PUBLIC)': 5,
+                                'FUNGI LIBRARY (PUBLIC)': 6,
+                                'ANIMAL SECONDARY MARKERS (PUBLIC)': 7,
+                                'VALIDATED ANIMAL RED LIST LIBRARY': 8
+                            }
+                st.selectbox(label='BOLD database', key='bold_database', options=list(bold_databases.keys()))
+    with col_right:
+        # Thresholds
+        with st.expander("⚖️ Thresholds", expanded=False):
+            col1, col2 = st.columns(2)
+            with col1:
+                st.text_input(label='Species (%)', key='bold_species', value=97)
+                st.text_input(label='Family (%)', key='bold_family', value=90)
+                st.text_input(label='Class (%)', key='bold_class', value=75)
+            with col2:
+                st.text_input(label='Genus (%)', key='bold_genus', value=95)
+                st.text_input(label='Order (%)', key='bold_order', value=85)
+
+    st.write('#### 2) Local BOLD database')
+    with st.container(border=True):
+        if not st.session_state['boldigger_db_file']:
+            st.info('No local BOLD database file found: Please download the latest database file with your BOLD account.')
+        col1, col2 = st.columns(2)
+        with col1:
+            st.text_input("Enter BOLD user name", key="bold_user")
+        with col2:
+            st.text_input("Enter BOLD password", type="password", key="bold_password")
+        if st.button(f'📥 Download latest BOLD database', width='stretch'):
+            if st.session_state['bold_user'] and st.session_state['bold_password']:
+                run_boldigger3_db_download(database_folder, st.session_state['bold_user'], st.session_state['bold_password'])
+            else:
+                st.error('Please provide a BOLD user name and password.')
+
+    st.write('#### 3) Run BOLDigger3')
+    if st.session_state['boldigger_db_file']:
+        if st.button(f'🔎 Start taxonomic assignment against BOLD', type='primary', width='stretch'):
+            db_path = available_databases[st.session_state['boldigger_db_file']]
+            run_boldigger3_identification(available_fasta_files, bold_modes, bold_databases, db_path)
+    else:
+        st.info('Please download the latest BOLD database first.')
+
+########################################################################################################################
+# Data Analysis
+def page_data_analysis():
+    st.title('📊 Data Analysis')
+    refresh_button()
+    st.markdown("Continue with the analysis of your processed data.")
+    if not project_selected():
+        return
+
+    col1, col2 = st.columns(2)
+    with col1:
+        with st.container(border=True):
+            st.write('#### ✨ APSCALE Analysis Module')
+            st.write("Open the Apscale analysis module in a new window.")
+            if st.button("Open APSCALE analysis window", type='primary', width='stretch'):
+                cmd = ["apscale", "--analyze", project_folder]
+                if sys.platform != "win32":
+                    subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, preexec_fn=os.setpgrp)
+                else:
+                    subprocess.Popen(cmd, creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+                st.success("APSCALE analysis module started — it will open in a new browser tab.")
+    with col2:
+        with st.container(border=True):
+            st.write('#### 🐙 TaxonTableTools2')
+            st.write(
+                "TaxonTableTools2 (TTT) is an easy-to-use graphical software designed for the analysis "
+                "and visualization of DNA metabarcoding data. It enables biologists and researchers "
+                "without bioinformatics experience to explore taxonomic datasets quickly, reproducibly, "
+                "and interactively through a modern graphical user interface."
+                )
+            if st.button('Learn More', width='stretch'):
+                webbrowser.open("https://github.com/TillMacher/TaxonTableTools2")
+
+########################################################################################################################
+# Navigation
+
+pages = {
+    'Start': [
+        st.Page(page_home, title='Home', icon='🏠', url_path='home', default=True),
+    ],
+    'Raw Data Processing': [
+        st.Page(page_demultiplexing, title='Demultiplexing', icon='🔀', url_path='demultiplexing'),
+        st.Page(page_apscale, title='APSCALE', icon='🧬', url_path='apscale'),
+    ],
+    'Taxonomic Assignment': [
+        st.Page(page_apscale_blast, title='APSCALE-BLAST', icon='🎯', url_path='apscale_blast'),
+        st.Page(page_boldigger3, title='BOLDigger3', icon='🔎', url_path='boldigger3'),
+    ],
+    'Downstream': [
+        st.Page(page_data_analysis, title='Data Analysis', icon='📊', url_path='data_analysis'),
+    ],
+}
+
+pg = st.navigation(pages, position='sidebar', expanded=True)
+pg.run()
