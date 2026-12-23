@@ -2,14 +2,14 @@
 
 [![Downloads](https://static.pepy.tech/badge/apscale-gui)](https://pepy.tech/project/apscale-gui)
 
-Graphical user interface for the DNA metabarcoding pipeline [APSCALE](https://github.com/DominikBuchner/apscale) – no programming required. APSCALE-GUI runs in your browser (Streamlit) and guides you from the raw sequencing data to the taxonomic assignment: demultiplexing, raw data processing, and taxonomic assignment with [APSCALE-blast](https://github.com/TillMacher/apscale_blast) or [BOLDigger3](https://github.com/DominikBuchner/BOLDigger3).
+Graphical user interface for the DNA metabarcoding pipeline [APSCALE](https://github.com/DominikBuchner/apscale) – no programming required. APSCALE-GUI runs in its own window (Streamlit) and guides you from the raw sequencing data to the taxonomic assignment: demultiplexing, raw data processing, and taxonomic assignment with [APSCALE-blast](https://github.com/TillMacher/apscale_blast) or [BOLDigger3](https://github.com/DominikBuchner/BOLDigger3).
 
 * **Input:** paired-end sequencing data (`.fastq.gz`), demultiplexed or not
 * **Output:** read tables (`.xlsx`/`.parquet`), sequences (`.fasta`) and taxonomy tables (`.xlsx`) in your project folder, ready for [TaxonTableTools2](https://github.com/TillMacher/TaxonTableTools2). APSCALE always creates both ESVs (denoised sequences) and OTUs (sequence groups, clustered with the sequence group threshold, default 97%)
 
 ## Installation
 
-The easiest way is the conda environment of the [APSCALE installer](https://github.com/TillMacher/apscale_installer), which installs APSCALE-GUI and all its dependencies (APSCALE, APSCALE-blast, BOLDigger3, Demultiplexer2, cutadapt, VSEARCH, SWARM, BLAST+).
+The easiest way is the conda environment of the [APSCALE installer](https://github.com/TillMacher/apscale_installer), which installs APSCALE-GUI and all its dependencies (APSCALE, APSCALE-blast, BOLDigger3, Demultiplexer3, cutadapt, VSEARCH, SWARM, BLAST+).
 
 Alternatively, install via pip (Python ≥ 3.12):
 
@@ -22,7 +22,7 @@ With pip, [VSEARCH](https://github.com/torognes/vsearch), [SWARM](https://github
 To update, always update all packages together (mixing old and new versions leads to import errors):
 
 ```
-pip install --upgrade apscale_gui apscale apscale_blast boldigger3 demultiplexer2
+pip install --upgrade apscale_gui apscale apscale_blast boldigger3 demultiplexer3
 ```
 
 Or simply run the [APSCALE installer](https://github.com/TillMacher/apscale_installer) again.
@@ -36,7 +36,22 @@ conda activate apscale4
 apscale_gui
 ```
 
-The graphical interface opens in your browser (use `apscale_gui dark` for the dark mode). Enter the path to your projects folder (e.g. an empty folder named `APSCALE_projects`) in the sidebar, create the database and tagging scheme folders, and create or select a project. Click **"🔄 Refresh files and folders"** at the top of each page when you have added new files.
+APSCALE-GUI opens in its own window. To stop APSCALE-GUI, close the window (or click "⏻ Quit APSCALE-GUI" at the bottom of the sidebar).
+
+**Start APSCALE-GUI with a double-click (no terminal):** run once
+
+```
+conda activate apscale4
+apscale_gui --shortcut
+```
+
+This creates a shortcut "APSCALE-GUI" with the APSCALE-GUI icon on the Desktop (Windows: also in the Start menu; macOS: also in the Applications folder; Linux: also in the app menu). The same is possible in APSCALE-GUI on the 🏠 Home page → "Create Desktop Shortcut". If APSCALE-GUI does not start from the shortcut, the messages are in `~/.apscale_gui/apscale_gui_log.txt`.
+
+* `apscale_gui dark`: dark mode
+* `apscale_gui --browser`: open APSCALE-GUI in the web browser instead (e.g. on a server). Closing the browser tab does not stop APSCALE-GUI: press CTRL + C in the terminal or click "⏻ Quit APSCALE-GUI".
+* Linux: the own window needs Qt (`pip install "pywebview[qt]"`); without it, APSCALE-GUI opens in the web browser.
+
+Enter the path to your projects folder (e.g. an empty folder named `APSCALE_projects`) in the sidebar, create the database and tagging scheme folders, and create or select a project. Click **"🔄 Refresh files and folders"** at the top of each page when you have added new files.
 
 ### Pages
 
@@ -44,11 +59,13 @@ The graphical interface opens in your browser (use `apscale_gui dark` for the da
 * **Home:** overview of the active project (raw files, demultiplexed files, FASTA files, databases), installed tools and package versions, links, tutorials and citations
 
 **Raw Data Processing**
-* **Demultiplexing:** demultiplex raw data with [Demultiplexer2](https://github.com/DominikBuchner/demultiplexer2): select or create a primer set, create a tagging scheme (opens as Excel sheet), and start the demultiplexing. Processed raw files are moved to `01_raw_data/processed`
+* **Raw Data Preparation:** for sequencing data that is split into several files per sample (e.g. `Sample_1a_1.fq.gz`, `Sample_1b_1.fq.gz`, ..., also in sub-folders). All file pairs are found and merged into one forward and one reverse file per sample (one sample per folder, or each file pair is one sample), shown in a preview, and written to `02_demultiplexing/data` (or `01_raw_data/data`) of the selected project. The original files are not changed
+* **Demultiplexing:** demultiplex raw data with [Demultiplexer3](https://github.com/DominikBuchner/demultiplexer3): select or create a primer set, create a tagging scheme (opens as Excel sheet), and start the demultiplexing. Primer sets are stored in `APSCALE_projects/APSCALE_primersets` (primer sets from Demultiplexer2 can be copied there with one click). Processed raw files are moved to `01_raw_data/processed`
 * **APSCALE:** adjust the settings (PE merging, primer trimming, quality filtering, dereplication, denoising, SWARM clustering, replicate merging, negative control removal, read table) and run APSCALE in basic mode (without replicate merging and negative control removal), complete mode, or module by module. The settings are saved to the project's settings file when the analysis starts
 
 **Taxonomic Assignment**
-* **APSCALE-BLAST:** BLAST your OTUs/ESVs against a local database. Pre-compiled databases can be downloaded directly (single databases via the Database Hub, or all latest databases at once)
+* **Database Finder:** select a taxonomic group (e.g. fish) and a marker (e.g. 12S) to get a recommended reference database that can be built with the APSCALE-blast Database Creator (`apscale_blast dbcreator`). The finder also checks whether the database is already in your `APSCALE_databases` folder. For other groups or markers, build a custom database in the Database Creator
+* **APSCALE-BLAST:** BLAST your OTUs/ESVs against a local database with all APSCALE-blast options: similarity thresholds (database-specific thresholds from `db_thresholds.xlsx` for all taxa or per taxon, e.g. per class, or your own values; missing thresholds can be calculated with the Database Optimiser), filter modes 1–4, minimum query coverage, and an optional re-BLAST of low-similarity sequences against a second database. Each run also writes a report and a methods text. Afterwards, the species assignments can be validated with GBIF occurrences (countries, continent or coordinates with radius) or synonyms can be replaced by their accepted names. Pre-compiled databases can be downloaded directly (single databases via the Database Hub, or all latest databases at once)
 * **BOLDigger3:** taxonomic assignment against the [BOLD Systems](https://boldsystems.org/) database. The local BOLD database file is downloaded with your BOLD account
 
 **Downstream**
@@ -60,6 +77,7 @@ The graphical interface opens in your browser (use `apscale_gui dark` for the da
 APSCALE_projects/
 ├── APSCALE_databases/
 ├── APSCALE_tagging_schemes/
+├── APSCALE_primersets/
 └── My_project_apscale/
     ├── 01_raw_data/data             <- non-demultiplexed raw data
     ├── 02_demultiplexing/data       <- demultiplexed raw data
@@ -113,3 +131,9 @@ Please also cite the programs and data you used:
 ## Reporting issues
 
 Please open an [issue](https://github.com/TillMacher/apscale_gui/issues) or contact me via email (macher@uni-trier.de).
+
+## A note on AI-usage
+APSCALE-GUI is human-written software. However, as a time-constrained scientist rather than a dedicated software developer, I still want to provide a smooth and bug-free tool.
+APSCALE-GUI is therefore developed and maintained with the help of Claude (Anthropic). This allows me to implement features and fix issues much faster, and in some cases makes them possible at all.
+However, AI can and will make mistakes. All changes are therefore reviewed and tested by me before release. AI assistance should be used responsibly:
+it can help us better understand (biological) patterns, but it should not replace our own thinking and ideas.

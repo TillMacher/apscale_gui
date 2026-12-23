@@ -5,7 +5,7 @@ with open("README.md", "r") as fh:
 
 setuptools.setup(
     name="apscale_gui",
-    version="4.0.1",
+    version="4.1.0",
     author="Till-Hendrik Macher",
     author_email="macher@uni-trier.de",
     description="Advanced Pipeline for Simple yet Comprehensive AnaLysEs of DNA metabarcoding data - Graphical User Interface",
@@ -16,9 +16,9 @@ setuptools.setup(
     license = 'MIT',
     install_requires = [
                         "apscale>=4.1.4",
-                        "apscale_blast>=3.0.0",
+                        "apscale_blast>=3.0.2",
                         "boldigger3>=3.0.3",
-                        "demultiplexer2>=1.1.6",
+                        "demultiplexer3>=1.0.1",
                         "ete3>=3.1.3",
                         "lxml_html_clean>=0.4.2",
                         "playwright>=1.54.0",
@@ -35,7 +35,14 @@ setuptools.setup(
                         "beautifulsoup4>=4.13.4",
                         "lxml>=6.0.0",
                         "asyncio>=4.0.0",
-                        "stqdm>=0.0.5"
+                        "stqdm>=0.0.5",
+                        "pywebview>=6.2", # own APSCALE-GUI window with APSCALE-GUI icon (Windows: Edge WebView2, macOS: WebKit; Linux: needs pywebview[qt], otherwise the browser is used)
+                        "pycountry>=24.6.1",
+                        "six>=1.16.0",
+                        "duckdb>=1.3.2",
+                        "openpyxl>=3.1.1",
+                        "tqdm>=4.66.4",
+                        "requests_html>=0.10.0"
                         ],
     include_package_data = True,
     classifiers=[
