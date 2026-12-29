@@ -164,7 +164,7 @@ def check_dependencies(tools=["cutadapt", "vsearch", "swarm", "blastn"]):
             st.error(f'WARNING: The following tool is missing: **{missing_tools}**')
         else:
             st.error(f'WARNING: The following tools are missing: **{missing_tools}**')
-        st.warning('⚠️ Please install all required tools, either manually or using the "apscale_installer".')
+        st.warning('⚠️ Please install all required tools, either manually or by running the [Metabarcoding 101 installer](https://metabarcoding101.readthedocs.io/en/latest/00_getting-started/index.html) again.')
 
 def check_package_update(package_name):
     # Get the currently installed version
@@ -178,6 +178,10 @@ def check_package_update(package_name):
     res = update_check(package_name, installed_version)
     return res
 
+# Windows: start command-line programs (e.g. "vsearch --version") without a terminal window popping up
+# (happens when the GUI was started without a terminal, e.g. with the desktop shortcut)
+NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
+
 def get_package_versions():
     packages = ["apscale", "apscale_gui", "apscale_blast", "boldigger3", "cutadapt"]
 
@@ -190,14 +194,14 @@ def get_package_versions():
 
     for tool in ['vsearch', 'swarm']:
         try:
-            result = subprocess.run([tool, "--version"], capture_output=True, text=True, check=True)
+            result = subprocess.run([tool, "--version"], capture_output=True, text=True, check=True, creationflags=NO_WINDOW)
             version = result.stderr.strip().split('\n')[0]
             st.write(f"{tool}: {version}")
         except:
             st.write(f"{tool}: not installed")
 
     try:
-        result = subprocess.run(["blastn", "-version"], capture_output=True, text=True, check=True)
+        result = subprocess.run(["blastn", "-version"], capture_output=True, text=True, check=True, creationflags=NO_WINDOW)
         version = result.stdout.strip().split('\n')[0]
         st.write(version)
     except:
@@ -847,7 +851,7 @@ def stop_program(process):
     # Stop a program incl. all programs it started (e.g. blastn)
     try:
         if os.name == 'nt':
-            subprocess.run(['taskkill', '/T', '/F', '/PID', str(process.pid)], capture_output=True)
+            subprocess.run(['taskkill', '/T', '/F', '/PID', str(process.pid)], capture_output=True, creationflags=NO_WINDOW)
         else:
             os.killpg(process.pid, signal.SIGTERM)
     except Exception:
@@ -1305,7 +1309,7 @@ def page_demultiplexing():
                     )
 
     if active_primerset and active_tagging_scheme:
-        st.write('#### 3) Run Demultiplexer2')
+        st.write('#### 3) Run Demultiplexer3')
         with st.container(border=True):
             output_dir = project_folder / '02_demultiplexing' / 'data'
             st.write(f"Primer set: **{st.session_state['active_primerset'].name}**")

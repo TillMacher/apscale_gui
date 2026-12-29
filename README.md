@@ -9,7 +9,12 @@ Graphical user interface for the DNA metabarcoding pipeline [APSCALE](https://gi
 
 ## Installation
 
-The easiest way is the conda environment of the [APSCALE installer](https://github.com/TillMacher/apscale_installer), which installs APSCALE-GUI and all its dependencies (APSCALE, APSCALE-blast, BOLDigger3, Demultiplexer3, cutadapt, VSEARCH, SWARM, BLAST+).
+Please follow the **[installation guide of Metabarcoding 101](https://metabarcoding101.readthedocs.io/en/latest/00_getting-started/index.html)**:
+
+1. Install Miniforge
+2. Download and run the installer (Windows and macOS: double-click)
+
+It installs APSCALE-GUI, all other APSCALE tools, TaxonTableTools2 and VSEARCH, SWARM and BLAST+ into one conda environment called `metabarcoding101`. To update, run the installer again.
 
 Alternatively, install via pip (Python ≥ 3.12):
 
@@ -19,20 +24,18 @@ pip install apscale_gui
 
 With pip, [VSEARCH](https://github.com/torognes/vsearch), [SWARM](https://github.com/torognes/swarm) and [BLAST+](https://ftp.ncbi.nlm.nih.gov/blast/executables/blast+/LATEST/) must be installed separately and be available in your PATH. APSCALE-GUI checks whether they are installed and tells you what is missing.
 
-To update, always update all packages together (mixing old and new versions leads to import errors):
+To update a pip installation, always update all packages together (mixing old and new versions leads to import errors):
 
 ```
 pip install --upgrade apscale_gui apscale apscale_blast boldigger3 demultiplexer3
 ```
-
-Or simply run the [APSCALE installer](https://github.com/TillMacher/apscale_installer) again.
 
 **Note:** projects created with APSCALE v3 or older are not compatible with APSCALE v4. Please create a new project.
 
 ## Usage
 
 ```
-conda activate apscale4
+conda activate metabarcoding101
 apscale_gui
 ```
 
@@ -41,7 +44,7 @@ APSCALE-GUI opens in its own window. To stop APSCALE-GUI, close the window (or c
 **Start APSCALE-GUI with a double-click (no terminal):** run once
 
 ```
-conda activate apscale4
+conda activate metabarcoding101
 apscale_gui --shortcut
 ```
 
@@ -98,16 +101,20 @@ APSCALE_projects/
 * Most settings can be left at default. The primer sequences and the minimum and maximum length must be provided for each project. For details on all settings, see the [APSCALE manual](https://github.com/DominikBuchner/apscale/blob/main/manual/apscale_manual.pdf).
 * For large datasets and large databases (e.g. COI), the BLAST task "megablast" decreases the runtime considerably.
 
+## Tutorial data
+* You can find a tutorial data set [here](https://seafile.rlp.net/d/c13db87583c14ee9a6a4/?p=%2F&mode=list).
+* The data set contains tele02 12S fish reads from [Macher et al. 2021](https://mbmg.pensoft.net/article/66557/).
+
 ## Troubleshooting
 
 | Problem | Solution |
 |---|---|
-| `ModuleNotFoundError: No module named 'apscale....'` or `ImportError: cannot import name '...' from 'boldigger3'` | The installed packages do not fit together. Update all packages at once (see [Installation](#installation)) or run the APSCALE installer again. |
+| `ModuleNotFoundError: No module named 'apscale....'` or `ImportError: cannot import name '...' from 'boldigger3'` | The installed packages do not fit together. Update all packages at once (see [Installation](#installation)) or run the installer again. |
 | `ModuleNotFoundError: No module named '...'` (e.g. `stqdm`) | Install the missing module in the activated environment: `pip install <module name>` |
 | `pip install apscale-gui` does not work | Use the package name with underscore: `pip install apscale_gui` |
-| Errors with conda/Anaconda base libraries (e.g. `Intel MKL FATAL ERROR`) | Do not install into the base environment. Use the `apscale4` environment of the [APSCALE installer](https://github.com/TillMacher/apscale_installer). |
+| Errors with conda/Anaconda base libraries (e.g. `Intel MKL FATAL ERROR`) | Do not install into the base environment. Use the `metabarcoding101` environment of the [Metabarcoding 101 installer](https://metabarcoding101.readthedocs.io/en/latest/00_getting-started/index.html). |
 | Settings or result tables cannot be written | Close the Excel file (e.g. the settings file) before you start a run. |
-| vsearch, swarm or blastn is missing | Run the [APSCALE installer](https://github.com/TillMacher/apscale_installer) again, or install the tools manually and add them to your PATH. |
+| vsearch, swarm or blastn is missing | Run the [Metabarcoding 101 installer](https://metabarcoding101.readthedocs.io/en/latest/00_getting-started/index.html) again, or install the tools manually and add them to your PATH. |
 
 ## Databases
 

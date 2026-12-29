@@ -35,10 +35,20 @@ def create_windows_shortcut():
         f.write('@echo off\n')
         f.write('REM Starts APSCALE-GUI (created with: apscale_gui --shortcut)\n')
         if env:
-            f.write(f'call "{os.path.join(root, "Scripts", "activate.bat")}" "{env}"\n')
-            f.write('start "" pythonw -m apscale_gui\n')
-        else:
-            f.write(f'start "" "{os.path.join(os.path.dirname(sys.executable), "pythonw.exe")}" -m apscale_gui\n')
+            # activate the conda environment (programs such as vsearch or blastn are then found)
+            # (activate.bat is in "condabin" or "Scripts", depending on the conda installation, e.g. Miniforge or Miniconda)
+            activate = [i for i in [os.path.join(root, 'condabin', 'activate.bat'), os.path.join(root, 'Scripts', 'activate.bat')] if os.path.isfile(i)]
+            if activate:
+                f.write(f'call "{activate[0]}" "{env}"\n')
+            else:
+                # no activation script found: put the folders of the environment on the PATH directly
+                folders = [env] + [os.path.join(env, i) for i in [r'Library\mingw-w64\bin', r'Library\usr\bin', r'Library\bin', 'Scripts', 'bin']]
+                f.write(f'set "PATH={";".join(folders)};%PATH%"\n')
+        # start with the full path of pythonw.exe of this environment (does not depend on the PATH)
+        pythonw = os.path.join(os.path.dirname(sys.executable), 'pythonw.exe')
+        if not os.path.isfile(pythonw):
+            pythonw = sys.executable # no pythonw.exe: python.exe also works (with a terminal window)
+        f.write(f'start "" "{pythonw}" -m apscale_gui\n')
 
     # 2) Shortcuts with the APSCALE-GUI icon on the Desktop and in the Start menu (the short terminal window of the .bat stays minimized)
     #    (PowerShell finds the folders, also when the Desktop was moved, e.g. to OneDrive)

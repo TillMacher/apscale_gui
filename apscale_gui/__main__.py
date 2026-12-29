@@ -41,6 +41,24 @@ def stop_server(process):
         except subprocess.TimeoutExpired:
             process.kill()
 
+def webview2_installed():
+    # Windows: the own window needs the Microsoft Edge WebView2 Runtime.
+    # It is missing e.g. in Windows Sandbox (Windows 10 and 11) and on some older Windows 10 PCs.
+    # (check as recommended by Microsoft: version number of the runtime in the registry)
+    import winreg
+    key = r'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+    for root, path in [(winreg.HKEY_LOCAL_MACHINE, 'SOFTWARE\\WOW6432Node\\' + key),
+                       (winreg.HKEY_LOCAL_MACHINE, 'SOFTWARE\\' + key),
+                       (winreg.HKEY_CURRENT_USER, 'Software\\' + key)]:
+        try:
+            with winreg.OpenKey(root, path) as registry_key:
+                version = winreg.QueryValueEx(registry_key, 'pv')[0]
+                if version and version != '0.0.0.0':
+                    return True
+        except OSError:
+            pass
+    return False
+
 def open_window(url):
     # The APSCALE-GUI window (runs as its own process, started by main)
     try:
@@ -48,6 +66,11 @@ def open_window(url):
     except ImportError:
         print('pywebview is not installed (pip install pywebview).')
         sys.exit(2)
+    if os.name == 'nt' and not webview2_installed():
+        # without WebView2 the window cannot be opened: the program opens in the web browser instead (see main)
+        print('The Microsoft Edge WebView2 Runtime is not installed (needed for the own window).')
+        print('To get the own window, install it from https://developer.microsoft.com/microsoft-edge/webview2/ ("Evergreen Bootstrapper").')
+        sys.exit(3)
     webview.settings['ALLOW_DOWNLOADS'] = True # e.g. "Download plot as png" in the plot toolbar
 
     # Program icon and name in the Dock / taskbar (instead of the Python logo)
