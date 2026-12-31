@@ -126,7 +126,12 @@ def main():
     script_path = os.path.join(script_dir, 'apscale_gui.py')
     port = free_port()
     url = f'http://localhost:{port}'
-    command = [sys.executable, '-m', 'streamlit', 'run', script_path,
+    # Started with the shortcut on Windows (pythonw.exe): run the server with python.exe (its terminal window stays hidden, see no_window).
+    # Programs started by pythonw.exe have no error output. The parallel workers (joblib) need it and would crash, e.g. during the PE merging.
+    python = sys.executable
+    if os.name == 'nt' and os.path.basename(python).lower() == 'pythonw.exe':
+        python = os.path.join(os.path.dirname(python), 'python.exe')
+    command = [python, '-m', 'streamlit', 'run', script_path,
                '--theme.base', theme,
                '--server.address', 'localhost',
                '--server.port', str(port),

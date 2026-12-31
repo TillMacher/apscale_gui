@@ -164,7 +164,7 @@ def check_dependencies(tools=["cutadapt", "vsearch", "swarm", "blastn"]):
             st.error(f'WARNING: The following tool is missing: **{missing_tools}**')
         else:
             st.error(f'WARNING: The following tools are missing: **{missing_tools}**')
-        st.warning('⚠️ Please install all required tools, either manually or by running the [Metabarcoding 101 installer](https://metabarcoding101.readthedocs.io/en/latest/00_getting-started/index.html) again.')
+        st.warning('⚠️ Please install all required tools, either manually or by running the [installer](https://github.com/TillMacher/metabarcoding101/raw/main/env_installers.zip) again.')
 
 def check_package_update(package_name):
     # Get the currently installed version
@@ -206,6 +206,112 @@ def get_package_versions():
         st.write(version)
     except:
         st.write(f"blastn: not installed")
+
+def select_folder(start_folder):
+    # Open the folder selection window of the computer. Returns the path of the folder ('' if nothing was selected).
+    # The window runs as an own small process, because it cannot be opened from inside Streamlit.
+    start_folder = str(start_folder) if os.path.isdir(start_folder) else str(Path.home())
+    if platform.system() == "Darwin":  # macOS
+        cmd = ['osascript', '-e', 'on run argv', '-e', 'tell me to activate',
+               '-e', 'POSIX path of (choose folder with prompt "Select your projects folder" default location (POSIX file (item 1 of argv)))',
+               '-e', 'end run', start_folder]
+    else:  # Windows and Linux
+        code = ('import sys, tkinter; from tkinter import filedialog; window = tkinter.Tk(); window.withdraw(); window.attributes("-topmost", True); '
+                'print(filedialog.askdirectory(parent=window, title="Select your projects folder", initialdir=sys.argv[1]) or "")')
+        cmd = [sys.executable, '-X', 'utf8', '-c', code, start_folder]
+    no_window = subprocess.CREATE_NO_WINDOW if platform.system() == "Windows" else 0  # do not show an empty terminal window
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', creationflags=no_window)
+
+    # -128: "Cancel" was clicked (macOS)
+    if result.returncode != 0 and '-128' not in result.stderr:
+        print(result.stderr)
+        st.error('The folder selection could not be opened. Please enter the path in the text field instead.')
+    return result.stdout.strip()
+
+def list_folders(folder):
+    # All folders in a folder (empty list if the folder cannot be read)
+    try:
+        return [folder / name for name in sorted(os.listdir(folder)) if not name.startswith('.') and os.path.isdir(folder / name)]
+    except OSError:
+        return []
+
+def is_apscale_project(folder):
+    # APSCALE projects contain "01_raw_data", APSCALE-Nanopore projects contain "1_raw_data"
+    return os.path.isdir(folder / '01_raw_data') or os.path.isdir(folder / '1_raw_data')
+
+def find_projects_folder(folder):
+    # Users select all kinds of folders: find the projects folder that belongs to the selected folder.
+    # Returns a list of possible projects folders and the project that was selected (or None)
+    shared_folders = ['APSCALE_databases', 'APSCALE_tagging_schemes', 'APSCALE_primersets']
+
+    # 1) A project, one of the shared folders, "TTT_projects" or a folder inside of them was selected: go up
+    for f in [folder, *folder.parents]:
+        if is_apscale_project(f):
+            return [f.parent], f
+        if f.name in shared_folders + ['TTT_projects']:
+            folder = f.parent
+            break
+
+    # 2) The projects folder itself was selected
+    def is_projects_folder(f):
+        return f.name == 'APSCALE_projects' or any(os.path.isdir(f / name) for name in shared_folders)
+    if is_projects_folder(folder):
+        return [folder], None
+
+    # 3) The folder above was selected (e.g. the Desktop): look one level deeper
+    subfolders = list_folders(folder)
+    candidates = [f for f in subfolders if is_projects_folder(f)]
+    if any(is_apscale_project(f) for f in subfolders):
+        candidates.append(folder)
+    return candidates, None
+
+def use_projects_folder(folder):
+    # Use this projects folder, create the shared folders (if they are missing) and remember it for the next start
+    folder = Path(folder)
+    try:
+        for name in ['APSCALE_databases', 'APSCALE_tagging_schemes', 'APSCALE_primersets']:
+            os.makedirs(folder / name, exist_ok=True)
+        user_data_txt.parent.mkdir(parents=True, exist_ok=True)
+        with open(user_data_txt, 'w', encoding='utf-8') as f:
+            f.write(str(folder))
+    except OSError as error:
+        st.error(f'This folder cannot be used, because APSCALE-GUI is not allowed to write files here: "{folder}" ({error})')
+        return
+    st.session_state['projects_folder'] = str(folder)
+    st.session_state['path_to_projects'] = str(folder)
+    st.session_state['possible_folders'] = []
+
+def set_projects_folder(folder):
+    # A folder was selected or typed in: find out which projects folder is meant
+    folder = folder.strip().strip('"\'')
+    if folder == '':
+        return
+    folder = Path(folder).expanduser()
+    if folder.is_file():
+        folder = folder.parent
+    st.session_state['path_to_projects'] = str(folder)
+    st.session_state['projects_folder'] = ''
+    st.session_state['possible_folders'] = []
+    st.session_state['folder_message'] = ''
+    if not os.path.isdir(folder):
+        return
+
+    possible_folders, project = find_projects_folder(folder)
+    if len(possible_folders) == 1:
+        use_projects_folder(possible_folders[0])
+        if possible_folders[0] != folder:
+            st.session_state['folder_message'] = f'You selected "{folder.name}". Your projects folder is "{possible_folders[0].name}", so this one is used.'
+    else:
+        st.session_state['possible_folders'] = [str(f) for f in possible_folders]
+
+    # A project was selected: make it the active project
+    if project is not None:
+        if os.path.isdir(project / '1_raw_data'):
+            st.session_state['folder_message'] = f'"{project.name}" is an APSCALE-Nanopore project. Please open it with APSCALE-Nanopore.'
+        elif '_apscale' not in project.name:
+            st.session_state['folder_message'] = f'The project "{project.name}" is not shown, because its name must end with "_apscale". Please rename the folder.'
+        else:
+            st.session_state['active_project'] = project
 
 def open_folder(folder_path):
     # Get the current operating system
@@ -934,7 +1040,7 @@ def project_selected():
     return False
 
 ########################################################################################################################
-# Sidebar: Working directory & Project selection
+# Sidebar: Projects folder & Project selection
 
 # These variables are used by all pages
 path_to_projects = Path('.')
@@ -951,7 +1057,7 @@ with st.sidebar:
         st.info(message)
 
     #####################################
-    # Working directory (read user_data.txt)
+    # Projects folder (read user_data.txt)
     script_path = Path(__file__).resolve()
     user_data_txt = script_path.parent / '_user_data' / 'user_data.txt'
 
@@ -960,38 +1066,57 @@ with st.sidebar:
         with open(user_data_txt, 'r', encoding='utf-8') as f:
             default_value = f.read().strip()  # strip removes newlines/spaces
 
-    with st.expander('📂 Working directory', expanded=default_value == ''):
-        path_to_projects = Path(st.text_input('Path to your APSCALE projects folder:', value=default_value, key='path_to_projects'))
-        if st.button(label='💾 Remember project folder', key='remember_project_folder', width='stretch'):
-            user_data_txt.parent.mkdir(parents=True, exist_ok=True)
-            with open(user_data_txt, 'w', encoding='utf-8') as f:
-                f.write(str(path_to_projects))
-            st.success(f"Saved project folder!")
+    # First start: use the folder of the last time
+    if 'projects_folder' not in st.session_state:
+        st.session_state['projects_folder'] = ''
+        st.session_state['path_to_projects'] = ''
+        st.session_state['possible_folders'] = []
+        st.session_state['folder_message'] = ''
+        set_projects_folder(default_value)
 
+    with st.expander('📂 Projects folder', expanded=st.session_state['projects_folder'] == ''):
+        st.button('📂 Select projects folder', width='stretch', on_click=lambda: set_projects_folder(select_folder(st.session_state['path_to_projects'])),
+                  help='The folder that contains all your projects, e.g. "APSCALE_projects". It is remembered for the next start.')
+        st.text_input('Selected folder (or enter a path):', key='path_to_projects',
+                      on_change=lambda: set_projects_folder(st.session_state['path_to_projects']))
+
+    path_to_projects = Path(st.session_state['projects_folder'])
     database_folder = path_to_projects / 'APSCALE_databases'
     tagging_scheme_folder = path_to_projects / 'APSCALE_tagging_schemes'
     primerset_folder = path_to_projects / 'APSCALE_primersets'
 
-    if path_to_projects == Path('.'):
-        st.info('Please enter the path to your APSCALE projects folder.')
+    if st.session_state['folder_message'] != '':
+        st.info(st.session_state['folder_message'])
+
+    # No projects folder yet: tell the user what to do
+    if st.session_state['projects_folder'] == '':
+        selected_folder = Path(st.session_state['path_to_projects'])
+        if st.session_state['path_to_projects'] == '':
+            st.info('👆 Please select the folder for your projects. New here? Select any folder, e.g. your Desktop.')
+        elif not os.path.isdir(selected_folder):
+            st.error(f'This folder was not found: "{selected_folder}". Was it moved or renamed, or is a drive not connected?')
+        elif st.session_state['possible_folders'] != []:
+            st.info('There are several projects folders here. Which one do you want to use?')
+            for folder in st.session_state['possible_folders']:
+                st.button(f'📁 {Path(folder).name}', key=f'use_{folder}', width='stretch', on_click=use_projects_folder, args=[folder])
+        else:
+            st.info(f'There are no APSCALE projects in "{selected_folder.name or selected_folder}" yet. Do you want to start here?')
+            st.button('➕ Create "APSCALE_projects" here', width='stretch', on_click=use_projects_folder, args=[selected_folder / 'APSCALE_projects'])
+            st.caption('You already have projects? Then select the folder that contains them.')
 
     elif not path_to_projects.is_dir():
-        st.error("The given path does not exist or is not a directory.")
+        st.error(f'The projects folder does not exist anymore: "{path_to_projects}"')
 
     else:
-        if not database_folder.exists() or not tagging_scheme_folder.exists() or not primerset_folder.exists():
-            st.warning("Please first initialise the database, tagging scheme and primer set folders.")
-            if st.button('Create database, tagging scheme and primer set folders', width='stretch'):
-                os.makedirs(database_folder, exist_ok=True)
-                os.makedirs(tagging_scheme_folder, exist_ok=True)
-                os.makedirs(primerset_folder, exist_ok=True)
-                st.rerun()
+        if ' ' in str(path_to_projects) or not str(path_to_projects).isascii():
+            st.warning('The path of this folder contains spaces or special characters (e.g. ä, é). Some programs, e.g. BLAST, cannot read it. '
+                       'If you get errors, move the folder, e.g. to "C:\\APSCALE_projects" (Windows).')
 
         #####################################
         st.write(""" #### 🗂️ Project """)
 
-        # Collect only folders that contain "_apscale" in their name
-        apscale_folders = [f for f in path_to_projects.iterdir() if f.is_dir() and "_apscale" in f.name]
+        # Collect only folders that contain "_apscale" in their name (but no APSCALE-Nanopore projects)
+        apscale_folders = [f for f in path_to_projects.iterdir() if f.is_dir() and "_apscale" in f.name and "_apscale_nanopore" not in f.name]
 
         if apscale_folders:
             project_folder = st.selectbox(
@@ -1053,7 +1178,7 @@ def page_home():
         col3.metric('Read table FASTA files', f'{n_fasta:,}')
         col4.metric('Databases', f'{n_databases:,}')
     else:
-        st.info('👈 Start by entering your APSCALE projects folder in the sidebar and select a project.')
+        st.info('👈 Start by selecting your projects folder in the sidebar, then select or create a project.')
 
     st.markdown("""
     #### Workflow

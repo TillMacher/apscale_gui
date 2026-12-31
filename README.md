@@ -9,12 +9,11 @@ Graphical user interface for the DNA metabarcoding pipeline [APSCALE](https://gi
 
 ## Installation
 
-Please follow the **[installation guide of Metabarcoding 101](https://metabarcoding101.readthedocs.io/en/latest/00_getting-started/index.html)**:
+1. **Install Miniforge** (once): [Windows](https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Windows-x86_64.exe) · [macOS (Apple silicon)](https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-MacOSX-arm64.pkg) · [macOS (Intel)](https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-MacOSX-x86_64.pkg)
+2. **Download the installer: [env_installers.zip](https://github.com/TillMacher/metabarcoding101/raw/main/env_installers.zip)** and unzip it.
+3. **Double-click the installer:** `W11/Install_metabarcoding101.bat` (Windows) or `Mac/Install_metabarcoding101.command` (macOS).
 
-1. Install Miniforge
-2. Download and run the installer (Windows and macOS: double-click)
-
-It installs APSCALE-GUI, all other APSCALE tools, TaxonTableTools2 and VSEARCH, SWARM and BLAST+ into one conda environment called `metabarcoding101`. To update, run the installer again.
+It installs APSCALE-GUI, all other APSCALE tools, TaxonTableTools2 and VSEARCH, SWARM and BLAST+ into one conda environment called `metabarcoding101`. To update, run the installer again. Linux or problems? See the [installation guide](https://metabarcoding101.readthedocs.io/en/latest/00_getting-started/index.html).
 
 Alternatively, install via pip (Python ≥ 3.12):
 
@@ -54,7 +53,7 @@ This creates a shortcut "APSCALE-GUI" with the APSCALE-GUI icon on the Desktop (
 * `apscale_gui --browser`: open APSCALE-GUI in the web browser instead (e.g. on a server). Closing the browser tab does not stop APSCALE-GUI: press CTRL + C in the terminal or click "⏻ Quit APSCALE-GUI".
 * Linux: the own window needs Qt (`pip install "pywebview[qt]"`); without it, APSCALE-GUI opens in the web browser.
 
-Enter the path to your projects folder (e.g. an empty folder named `APSCALE_projects`) in the sidebar, create the database and tagging scheme folders, and create or select a project. Click **"🔄 Refresh files and folders"** at the top of each page when you have added new files.
+Click **"📂 Select projects folder"** in the sidebar and select your projects folder (e.g. an empty folder named `APSCALE_projects`; it is remembered for the next start). The shared folders for databases, tagging schemes and primer sets are created automatically. Then create or select a project. Click **"🔄 Refresh files and folders"** at the top of each page when you have added new files.
 
 ### Pages
 
@@ -112,9 +111,9 @@ APSCALE_projects/
 | `ModuleNotFoundError: No module named 'apscale....'` or `ImportError: cannot import name '...' from 'boldigger3'` | The installed packages do not fit together. Update all packages at once (see [Installation](#installation)) or run the installer again. |
 | `ModuleNotFoundError: No module named '...'` (e.g. `stqdm`) | Install the missing module in the activated environment: `pip install <module name>` |
 | `pip install apscale-gui` does not work | Use the package name with underscore: `pip install apscale_gui` |
-| Errors with conda/Anaconda base libraries (e.g. `Intel MKL FATAL ERROR`) | Do not install into the base environment. Use the `metabarcoding101` environment of the [Metabarcoding 101 installer](https://metabarcoding101.readthedocs.io/en/latest/00_getting-started/index.html). |
+| Errors with conda base libraries (e.g. `Intel MKL FATAL ERROR`) | Do not install into the base environment. Use the `metabarcoding101` environment of the [installer](https://github.com/TillMacher/metabarcoding101/raw/main/env_installers.zip). |
 | Settings or result tables cannot be written | Close the Excel file (e.g. the settings file) before you start a run. |
-| vsearch, swarm or blastn is missing | Run the [Metabarcoding 101 installer](https://metabarcoding101.readthedocs.io/en/latest/00_getting-started/index.html) again, or install the tools manually and add them to your PATH. |
+| vsearch, swarm or blastn is missing | Run the [installer](https://github.com/TillMacher/metabarcoding101/raw/main/env_installers.zip) again, or install the tools manually and add them to your PATH. |
 
 ## Databases
 

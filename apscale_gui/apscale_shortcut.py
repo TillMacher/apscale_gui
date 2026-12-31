@@ -13,7 +13,7 @@ import stat
 icon_folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'icons')
 
 def conda_paths():
-    # Conda: the environment (e.g. .../envs/APSCALE-GUI) and the conda installation (e.g. .../miniconda3); None if APSCALE-GUI is not installed with conda
+    # Conda: the environment (e.g. .../envs/metabarcoding101) and the conda installation (e.g. .../miniforge3); None if APSCALE-GUI is not installed with conda
     env = sys.prefix
     if not os.path.isdir(os.path.join(env, 'conda-meta')):
         return None, None
@@ -36,7 +36,7 @@ def create_windows_shortcut():
         f.write('REM Starts APSCALE-GUI (created with: apscale_gui --shortcut)\n')
         if env:
             # activate the conda environment (programs such as vsearch or blastn are then found)
-            # (activate.bat is in "condabin" or "Scripts", depending on the conda installation, e.g. Miniforge or Miniconda)
+            # (activate.bat is in "condabin" or "Scripts", depending on the conda installation, e.g. Miniforge)
             activate = [i for i in [os.path.join(root, 'condabin', 'activate.bat'), os.path.join(root, 'Scripts', 'activate.bat')] if os.path.isfile(i)]
             if activate:
                 f.write(f'call "{activate[0]}" "{env}"\n')
